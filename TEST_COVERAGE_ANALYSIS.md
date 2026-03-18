@@ -6,7 +6,7 @@ Analysis of the [frappe/erpnext](https://github.com/frappe/erpnext) test suite, 
 
 ## Summary
 
-ERPNext has strong test coverage for core financial and inventory modules but significant gaps in CRM, HR/Payroll, Quality Management, and domain-specific apps (Healthcare, Education). Estimated overall coverage: **~60–70%** of business-critical doctypes.
+ERPNext has strong test coverage for core financial and inventory modules but significant gaps in Manufacturing (50+ doctypes with only 2 tested), Projects, CRM, HR/Payroll, Quality Management, and domain-specific apps (Healthcare, Education). Estimated overall coverage: **~55–65%** of business-critical doctypes.
 
 ---
 
@@ -26,8 +26,7 @@ ERPNext has strong test coverage for core financial and inventory modules but si
 | Module | Key Test Files | Gaps |
 |--------|---------------|------|
 | **Selling** | `test_sales_order.py` (92 KB), `test_quotation.py` (38 KB), `test_customer.py` (15 KB) | No tests for Price List, Pricing Rule edge cases, Credit Note workflows |
-| **Buying** | `test_purchase_order.py` (49 KB), `test_supplier.py` (8 KB) | Purchase Receipt test file not confirmed; Material Request, RFQ untested |
-| **Projects** | `test_project.py` (10 KB), `test_task.py` (6 KB) | Timesheet billing, project costing, budget tracking untested |
+| **Buying** | `test_purchase_order.py` (49 KB), `test_purchase_receipt.py` (165 KB), `test_supplier_quotation.py`, `test_request_for_quotation.py` | Supplier Scorecard, Buying Settings, Customer Number at Supplier untested |
 
 ### Limited Coverage
 
@@ -37,15 +36,24 @@ ERPNext has strong test coverage for core financial and inventory modules but si
 | **Assets** | Unconfirmed | Asset depreciation schedules, disposal, transfers likely untested |
 | **Subcontracting** | Controller-level only | Doctype-level tests for Subcontracting Order/Receipt not confirmed |
 
+### Limited Coverage
+
+| Module | Test Files | What's Missing |
+|--------|-----------|----------------|
+| **Manufacturing** | `test_work_order.py` (131 KB), `test_bom.py` (28 KB) | 50+ doctypes total — Production Plan, Job Card, Workstation, Routing, Operation, BOM Creator, BOM Update Tool all untested |
+| **Projects** | `test_task.py` (6 KB) | Project itself has no test; Timesheet, Project Template, Activity Cost, Activity Type all untested |
+| **Support** | `test_issue.py` (23 KB) | SLA enforcement, Warranty Claim, SLA pause/fulfillment triggers untested |
+| **CRM** | `test_lead.py` (6 KB), `test_opportunity.py` (5.5 KB) | Deal, Contract, Appointment, Campaign, Prospect, Prospect Lead — no tests (27 doctypes total) |
+| **Assets** | No test files found | Depreciation schedules, asset disposal, transfers — all untested |
+
 ### Minimal or No Coverage
 
 | Module | Status | Impact |
 |--------|--------|--------|
-| **HR** | No accessible test files | High — Employee lifecycle, leave management, attendance |
-| **Payroll** | No accessible test files | Critical — Salary slips, statutory deductions, payroll entries |
+| **HR** | No test files found | High — Employee lifecycle, leave management, attendance |
+| **Payroll** | No test files found | Critical — Salary slips, statutory deductions, payroll entries |
 | **Quality Management** | Only `test_quality_inspection.py` | 16 doctypes untested (Non Conformance, Quality Action, Quality Goal, etc.) |
 | **Setup** | No test files found | 30+ master data doctypes (Company, Branch, Department, Designation, etc.) |
-| **Support** | Not accessible | Issue tracker, SLA, Ticket workflows |
 | **Healthcare** | Not in develop branch | Optional module — Patient, Appointment, Clinical Procedure |
 | **Education** | Not in develop branch | Optional module — Student, Program, Course |
 | **Regional** | Minimal | Country-specific tax/compliance rules untested |
@@ -203,46 +211,85 @@ class TestQualityGoal(IntegrationTestCase):
 
 ---
 
-### 5. Buying Module — Missing Core Doctypes
+### 5. Manufacturing Module — Production Planning and Shop Floor
 
-**Why:** Purchase Receipt and Material Request are core procurement doctypes. Their absence from confirmed test coverage is a risk.
+**Why:** Manufacturing has 50+ doctypes but only Work Order and BOM have substantial tests. Production Plan, Job Card, Workstation, and Routing are core to the manufacturing workflow and are entirely untested.
 
 **What to add:**
 
 ```python
-# erpnext/buying/doctype/purchase_receipt/test_purchase_receipt.py
+# erpnext/manufacturing/doctype/production_plan/test_production_plan.py
 
-class TestPurchaseReceipt(IntegrationTestCase):
-    def test_purchase_receipt_updates_stock_and_gl(self):
-        """Submitting receipt increases stock qty and posts GL entries"""
+class TestProductionPlan(IntegrationTestCase):
+    def test_production_plan_creates_work_orders(self):
+        """Submitting production plan generates work orders for each planned item"""
 
-    def test_partial_receipt_against_purchase_order(self):
-        """Partial receipt leaves PO status as 'To Receive'"""
+    def test_production_plan_respects_existing_stock(self):
+        """Existing stock reduces qty planned for production"""
 
-    def test_return_purchase_receipt_reverses_stock(self):
-        """Return receipt reduces stock and reverses GL entries"""
+    def test_production_plan_material_request_for_raw_materials(self):
+        """Production plan creates material requests for shortfalls"""
 
-    def test_rejected_qty_goes_to_rejected_warehouse(self):
-        """Items in rejected qty route to the configured rejected warehouse"""
+    def test_production_plan_with_sub_assembly(self):
+        """Multi-level BOM correctly plans sub-assembly production"""
 ```
 
 ```python
-# erpnext/stock/doctype/material_request/test_material_request.py
+# erpnext/manufacturing/doctype/job_card/test_job_card.py
 
-class TestMaterialRequest(IntegrationTestCase):
-    def test_material_request_creates_purchase_order(self):
-        """MR of type Purchase triggers PO creation workflow"""
+class TestJobCard(IntegrationTestCase):
+    def test_job_card_tracks_time_against_work_order(self):
+        """Time logged on job card accumulates against work order operation"""
 
-    def test_material_request_creates_stock_entry_for_transfer(self):
-        """MR of type Transfer triggers stock transfer entry"""
+    def test_job_card_completion_updates_work_order_status(self):
+        """Completing last job card moves work order to In Process"""
 
-    def test_material_request_status_on_full_receipt(self):
-        """MR status becomes 'Received' when all items are received"""
+    def test_scrap_from_job_card_posts_stock_entry(self):
+        """Scrap qty on job card generates stock entry to scrap warehouse"""
 ```
 
 ---
 
-### 6. Setup Module — Master Data Validation
+### 6. Projects Module — Project and Timesheet
+
+**Why:** Only `test_task.py` exists for the Projects module. The `Project` doctype itself has no tests, and Timesheet billing (linking time to invoices) is a common source of errors.
+
+**What to add:**
+
+```python
+# erpnext/projects/doctype/project/test_project.py
+
+class TestProject(IntegrationTestCase):
+    def test_project_status_updates_on_task_completion(self):
+        """Project status becomes Completed when all tasks are closed"""
+
+    def test_project_costing_sums_timesheet_hours(self):
+        """Project actual cost reflects hours logged across timesheets"""
+
+    def test_project_budget_overrun_raises_warning(self):
+        """Exceeding project budget triggers a configurable alert"""
+```
+
+```python
+# erpnext/projects/doctype/timesheet/test_timesheet.py
+
+class TestTimesheet(IntegrationTestCase):
+    def test_timesheet_links_to_project_and_task(self):
+        """Timesheet detail correctly links to parent project and task"""
+
+    def test_timesheet_billing_creates_sales_invoice_row(self):
+        """Billing a timesheet creates a corresponding Sales Invoice line"""
+
+    def test_overlapping_timesheet_entries_raise_validation(self):
+        """Two time log entries for the same employee that overlap raise ValidationError"""
+
+    def test_timesheet_costing_uses_activity_cost(self):
+        """Costing amount uses Activity Cost rate for the employee's role"""
+```
+
+---
+
+### 7. Setup Module — Master Data Validation
 
 **Why:** The Setup module contains 30+ foundational master doctypes (Company, Department, Designation, etc.). Errors in these propagate everywhere.
 
@@ -267,7 +314,7 @@ class TestCompany(IntegrationTestCase):
 
 ---
 
-### 7. Assets Module — Depreciation Schedules
+### 9. Assets Module — Depreciation Schedules
 
 **Why:** Asset depreciation is a complex, time-sensitive calculation. Silent regressions in depreciation schedules affect financial reporting.
 
@@ -312,10 +359,10 @@ class TestAssetDepreciation(IntegrationTestCase):
 
 ### Short-term (next sprint)
 
-1. **HR Leave Allocation and Leave Application** — Most commonly used, high regression risk
-2. **Purchase Receipt** — Core procurement doctype, missing from confirmed coverage
-3. **CRM Deal** — New doctype in recent CRM revamp, no tests at all
-4. **Material Request** — Bridges inventory and procurement, multi-type logic is error-prone
+1. **HR Leave Allocation and Leave Application** — Used by all deployments, zero current coverage
+2. **CRM Deal** — New doctype in recent CRM revamp, zero tests
+3. **Manufacturing: Production Plan + Job Card** — 50+ doctypes in module, only 2 tested
+4. **Projects: Project + Timesheet** — Core doctype (`Project`) has no test file at all
 
 ### Medium-term (next quarter)
 
@@ -355,6 +402,7 @@ Existing test files ordered by size (a rough proxy for coverage depth):
 | `test_bom.py` | 28 KB | Manufacturing |
 | `test_budget.py` | 22 KB | Accounts |
 | `test_batch.py` | 21 KB | Stock |
+| `test_purchase_receipt.py` | 165 KB | Stock |
 | `test_journal_entry.py` | 19 KB | Accounts |
 
 New test files for the proposed areas should aim for at least 20–30 KB of coverage to match the depth of existing tests in adjacent modules.
